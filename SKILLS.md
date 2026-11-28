@@ -10,7 +10,7 @@
 | 원저 연구 PDF 처리 | [SKILL.md](SKILL.md) | `pdf2md/pdf2md.sh` + `pdf2md/rename_notes.py` |
 | 리뷰 논문 PDF 처리 | [SKILL_REVIEW.md](SKILL_REVIEW.md) | `pdf2md/pdf2md.sh` + `pdf2md/rename_notes.py` |
 | 방법 프로토콜 PDF 처리 | [SKILL_PROTOCOL.md](SKILL_PROTOCOL.md) | `pdf2md/pdf2md.sh` + `pdf2md/rename_notes.py` |
-| 수업 참고 논문 PDF 1개 처리 | [SKILL_CLASS.md](SKILL_CLASS.md) | `process_pdf_class.py` |
+| 수업 참고 논문 PDF 처리 | [SKILL_CLASS.md](SKILL_CLASS.md) | 권장 `pdf2md` + `rename_notes.py` (legacy `process_pdf_class.py` 허용, 전환 중) |
 | PDF 수십~수백 개 일괄 처리 | [SKILL_MONTHLY.md](SKILL_MONTHLY.md) | `batch_process_pdfs.py` |
 | 완성된 노트를 GitHub Wiki에 게시 | [SKILL_WIKI.md](SKILL_WIKI.md) | (git 수동) |
 | raw-data accession 기록 + RawDataAvailable 태그 (모든 노트 타입 공통) | [SKILL_RAWDATA.md](SKILL_RAWDATA.md) | `scan_accessions.py` |

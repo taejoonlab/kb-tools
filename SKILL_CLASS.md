@@ -3,9 +3,9 @@ trigger:  수업 참고 논문 PDF 1개를 CLASS 형식 Obsidian MD 노트로 �
 input:    PDF 파일 경로 ({lang}/pdf/*.pdf)
 output:   {lang}/others/{Author}{Year}_{Journal}_{Keyword}.md  (분류 전 임시)
           → 리뷰 후 {lang}/{population|forward|reverse}/로 이동
-          {lang}/pdf/notes/{stem}_extracted.txt  (gitignored)
-          extract/YYYY-MM-DD.md  (추출 텍스트 통합 보관, tracked)
-script:   process_pdf_class.py
+          {lang}/pdf/notes/{stem}.md + {stem}.img/  (pdf2md 전문 노트, gitignored)
+          extract/YYYY-MM-DD.txt  (추출 텍스트 통합 보관, tracked)
+script:   권장 pdf2md/pdf2md.sh + pdf2md/rename_notes.py  |  legacy process_pdf_class.py (허용, 전환 중)
 related:  SKILL.md (원저), SKILL_REVIEW.md (리뷰), SKILLS.md (전체 인덱스), AGENT.md (운영 노트)
 -->
 
@@ -17,15 +17,31 @@ ARTICLE/REVIEW 스킬과 달리 수업 맥락 중심의 상세 요약, 핵심 �
 
 | 스킬 | 대상 | 파일명 형식 | 출력 위치 |
 |------|------|------------|---------|
-| `SKILL.md` | 원저 연구 | `Author2024_Journal.pdf` | `ko/articles/` |
-| `SKILL_REVIEW.md` | 리뷰 논문 | `Author2024_Journal-review.pdf` | `ko/reviews/` |
+| `SKILL.md` | 원저 연구 | `Author2024_Journal_Keyword.pdf` | `ko/articles/` |
+| `SKILL_REVIEW.md` | 리뷰 논문 | `Author2024_Journal_Keyword-review.pdf` | `ko/reviews/` |
 | **`SKILL_CLASS.md`** | **수업 참고 논문** | **`Author2024_Journal_Keyword.pdf`** | **`ko/{category}/`** |
 
 카테고리: `population` / `forward` / `reverse`
 
+## 전환 상태 (pdf2md 흐름) — 강제 아님, 작업할 때 점진 적용
+
+legacy `process_pdf_class.py`는 앞 30페이지만 읽고 추출본을 50,000자에서 잘라 후반부가 노트에 빠질 수 있다.
+그래서 CLASS도 원저·리뷰와 같은 **pdf2md 흐름(아래 "권장")** 으로 옮겨 간다. 단 지금 일괄 전환하지는 않는다:
+
+- **새 CLASS 노트**: 권장 흐름을 쓴다. legacy 스크립트도 계속 쓸 수 있다(예: pdf2md 환경이 없을 때).
+- **기존 CLASS 노트**: 일괄 재생성하지 않는다. 그 노트를 **다시 다룰 때**(수정·보완·번역·재분류 등)
+  1. 원 PDF로 pdf2md 노트를 만들고(`ko/pdf/done/` 등에 있으면 그 폴더에서 실행) 전문을 읽는다.
+  2. 잘린 추출본 때문에 빠진 내용(후반부 결과, Key References, Figure 해석 등)을 보완한다.
+  3. frontmatter `log`에 `"YYYY-MM-DD · edit · <Model> (<Tool>) · pdf2md 전문으로 보완"`을 append한다
+     (`log`가 없는 기존 노트는 이 항목으로 새로 만든다; 형식은 `SKILL.md` "log 필수" 참조).
+     en mirror도 같이 보완한다.
+- 전환이 끝나면(새 작업이 모두 권장 흐름이고 legacy를 쓰지 않게 되면) legacy 절을 이 문서에서 제거한다.
+
 ## 1회 설정
 ```bash
-pip install pymupdf
+pip install pymupdf4llm      # 권장 흐름 (pdf2md; pymupdf 포함)
+pip install rapidocr         # 선택: 스캔 PDF OCR (오래된 고전 논문에 유용)
+# legacy만 쓸 때: pip install pymupdf
 ```
 
 ## 파일명 형식
@@ -39,55 +55,68 @@ pip install pymupdf
 | `Lewontin1972_Genetics_GeneticVariation.pdf` | 키워드 1개 |
 | `Nielsen2005_NatRevGenet_NaturalSelection-Adaptation.pdf` | 키워드 2개 (하이픈 구분) |
 
-- 키워드는 CamelCase, 하이픈으로 최대 2개 연결
+- 키워드는 CamelCase, 하이픈으로 최대 2개 연결 (CLASS 고유 규칙 — 원저·리뷰의 `+` 연결과 다름)
 - 내용의 핵심 개념을 반영 (저자/저널로 구분 안 되는 주제 식별용)
+- CLASS PDF에는 `-review` 등 유형 접미사를 붙이지 않는다(리뷰 논문이라도 CLASS로 다루면 접미사 없음)
 
 ## 사용법
 
-### Step 1: PDF 텍스트 추출 + 파일명 정리
+### Step 1 (권장): pdf2md 전문 노트 + 이름 정리
 
 ```bash
-# dry-run으로 제안 이름 확인
-python3 tools/process_pdf_class.py ko/pdf/paper.pdf --dry-run
-
-# 실제 실행 (파일명 변경 + 스켈레톤 생성)
-python3 tools/process_pdf_class.py ko/pdf/paper.pdf
+bash tools/pdf2md/pdf2md.sh ko/pdf --lite            # ko/pdf/notes/{stem}.md + {stem}.img/
+python3 tools/pdf2md/rename_notes.py plan ko/pdf     # ko/pdf/notes/rename_plan.tsv
 ```
 
-옵션:
-
-| 옵션 | 설명 |
-|------|------|
-| `--dry-run` | 파일 변경 없이 제안 이름만 출력 |
-
-- 키워드는 제목에서 **자동 추출** (수동 지정 불필요)
-- 카테고리는 항상 `others`로 시작 — 노트 리뷰 후 frontmatter에서 변경
-
-### Step 1b: PDF 이름 직접 수정 (필요 시)
+`rename_plan.tsv`에서 CLASS로 다룰 행을 LLM이 확인한다(`notes/{stem}.md`의 제목·초록을 읽고):
+- `keyword`: CamelCase 1~2개, 하이픈 연결 (예 `NaturalSelection-Adaptation`)
+- `type`: **`article`로 둔다** (접미사 없음 — plan이 review로 추정해도 CLASS는 `article`)
+- `check` 열 확인: 고전 논문은 DOI가 없거나(`NO-VERIFIED-DOI`) Crossref 메타데이터가 부실한 경우가 많다 → 노트의 저자·연도·저널로 직접 입력
+- 같은 폴더에 CLASS가 아닌 PDF가 섞여 있으면 그 행은 해당 스킬 기준으로 처리하거나 `keyword`를 비워 둔다
 
 ```bash
-# 자동 추출 결과가 맞지 않으면 수동 rename
-mv "ko/pdf/Unknown2024_Unknown_KEYWORD.pdf" "ko/pdf/Lewontin1972_Genetics_GeneticVariation.pdf"
+python3 tools/pdf2md/rename_notes.py apply ko/pdf --dry-run
+python3 tools/pdf2md/rename_notes.py apply ko/pdf \
+  --check-dir ko/others --check-dir ko/population --check-dir ko/forward --check-dir ko/reverse
+python3 tools/pdf2md/rename_notes.py undo ko/pdf     # 마지막 apply 되돌리기
 ```
+
+- apply는 PDF·노트·그림을 같은 stem으로 바꾼다. 수동 `mv`는 하지 않는다(노트·그림과 어긋남).
+- `ko/pdf/notes/{stem}.md`는 **pdf2md 전문 노트(작업 자료)** 다. CLASS 노트가 아니므로 옮기거나 덮어쓰지 않는다.
+
+### Step 1 (legacy, 허용): `process_pdf_class.py`
+
+```bash
+python3 tools/process_pdf_class.py ko/pdf/paper.pdf --dry-run   # 제안 이름 확인
+python3 tools/process_pdf_class.py ko/pdf/paper.pdf             # 파일명 변경 + 스켈레톤 생성
+```
+
+- 키워드는 제목에서 자동 추출, 카테고리는 항상 `others`로 시작
+- 자동 추출 결과가 맞지 않으면 수동 rename:
+  `mv "ko/pdf/Unknown2024_Unknown_KEYWORD.pdf" "ko/pdf/Lewontin1972_Genetics_GeneticVariation.pdf"`
+- ⚠️ 추출본은 30페이지·50,000자에서 잘린다. 긴 논문은 권장 흐름을 쓴다.
 
 ## 2단계 파이프라인
 
 모든 노트 생성은 다음 2단계로 진행한다:
 
 ```
-Phase 1 (Python): PDF → 텍스트 추출 + 파일명 정리
-  process_pdf[_class].py 실행
-  → ko/pdf/notes/{stem}_extracted.txt (추출 텍스트)
-  → extract/YYYY-MM-DD.txt (날짜별 통합, git tracked)
+Phase 1 (Python): PDF → 노트 + 파일명 정리
+  권장: pdf2md.sh + rename_notes.py → ko/pdf/notes/{stem}.md (전문) + {stem}.img/
+  legacy: process_pdf_class.py      → ko/pdf/notes/{stem}_extracted.txt (잘린 추출본) + 스켈레톤
 
-Phase 2 (LLM): 추출 텍스트 → 상세 MD 노트
-  ko/pdf/notes/*_extracted.txt 를 LLM이 읽고 요약 작성
-  → ko/{category}/Author2024_Journal_Keyword.md
+Phase 2 (LLM): 노트 → 상세 CLASS MD 노트
+  권장: ko/pdf/notes/{stem}.md 전문을 끝까지 읽고 작성 (그림은 [IMAGE:] 파일을 필요할 때만)
+  legacy: ko/pdf/notes/{stem}_extracted.txt 를 읽고 스켈레톤을 채움
+  → ko/others/Author2024_Journal_Keyword.md (분류 전) → 리뷰 후 ko/{category}/
+  → 작성 후 노트 전문(또는 추출본)을 extract/YYYY-MM-DD.txt 에 ===== <note-stem> ===== 앵커로 추가
 ```
 
 ### Phase 2 (LLM): MD 내용 생성
 
-`ko/pdf/notes/{stem}_extracted.txt` 를 읽고 아래 형식으로 노트를 작성한다.
+권장 흐름은 `ko/pdf/notes/{stem}.md` **전문**을, legacy는 `ko/pdf/notes/{stem}_extracted.txt`를 읽고
+아래 형식으로 노트를 작성한다. 권장 흐름에서는 스켈레톤이 없으므로 `ko/others/{stem}.md`를 새로 만든다.
+Key References는 노트 끝의 참고문헌 목록에서 고른다(전문 노트에는 참고문헌이 모두 들어 있다).
 
 ```
 ---
@@ -153,11 +182,14 @@ ARTICLE의 Background/Methods/Results를 하나의 흐름으로 통합.
 
 ### Step 3: 파일 이동 + 카테고리 분류
 
-노트 완성 후 `others/`로 먼저 이동하고, 내용 리뷰 후 최종 카테고리로 옮긴다:
+노트는 `others/`에 먼저 두고, 내용 리뷰 후 최종 카테고리로 옮긴다:
 
 ```bash
 # 1단계: others 에 배치
-mv ko/pdf/notes/Author2024_Journal_Keyword.md ko/others/Author2024_Journal_Keyword.md
+#   권장 흐름: Phase 2에서 ko/others/ 에 직접 작성했으므로 이동 불필요
+#             (ko/pdf/notes/{stem}.md 는 pdf2md 전문 노트 — 옮기지 않는다)
+#   legacy:   스켈레톤을 채운 경우에만 이동
+mv ko/pdf/notes/Author2024_Journal_Keyword.md ko/others/Author2024_Journal_Keyword.md   # legacy only
 
 # 2단계: 노트 내용 리뷰 후 카테고리 결정 → frontmatter 수정 + 파일 이동
 #   frontmatter: tags: [genetics, class, others, ko] → [genetics, class, population, ko]
@@ -206,11 +238,14 @@ commit 메시지 형식: `{action}: {lang}/{category} {Author}{Year}_{Journal}_{
 ```
 ko/pdf/
 └── Author2024_Journal_Keyword.pdf              # 원본 PDF (gitignored)
-ko/pdf/notes/
-├── Author2024_Journal_Keyword_extracted.txt    # 추출 텍스트 (gitignored)
-└── 00_processing_log.md
+ko/pdf/notes/                                   # 작업 자료 (gitignored)
+├── Author2024_Journal_Keyword.md               # 권장: pdf2md 전문 노트
+├── Author2024_Journal_Keyword.img/             # 권장: 그림
+├── rename_plan.tsv / rename_log.tsv            # 권장: rename_notes.py
+├── Author2024_Journal_Keyword_extracted.txt    # legacy: 잘린 추출본
+└── 00_processing_log.md                        # legacy
 extract/
-└── YYYY-MM-DD.md                               # 날짜별 추출 텍스트 통합본 (tracked)
+└── YYYY-MM-DD.txt                              # 날짜별 추출 텍스트 통합본 (tracked)
 ko/others/
 └── Author2024_Journal_Keyword.md               # 초기 배치 (분류 전)
 ko/population/                                  # 분류 후 이동
@@ -223,8 +258,8 @@ en/population/
 
 | 항목 | ARTICLE | REVIEW | CLASS |
 |------|---------|--------|-------|
-| 스크립트 | `process_pdf.py` | `process_pdf.py` | `process_pdf_class.py` |
-| 파일명 | `Author2024_Journal` | `Author2024_Journal-review` | `Author2024_Journal_Keyword` |
+| 스크립트 | pdf2md + `rename_notes.py` | pdf2md + `rename_notes.py` | 권장 pdf2md + `rename_notes.py` / legacy `process_pdf_class.py` |
+| PDF 파일명 | `Author2024_Journal_Keyword` | `Author2024_Journal_Keyword-review` | `Author2024_Journal_Keyword` (접미사 없음) |
 | 출력 위치 | `ko/articles/` | `ko/reviews/` | `ko/{population\|forward\|reverse}/` |
 | bilingual | 필수 | 없음 | 필수 |
 | 추가 섹션 | — | Key References | Significance in Intro + Key References + Future Directions |
@@ -232,9 +267,13 @@ en/population/
 
 ## 주의사항
 
-- **키워드 자동 추출 한계**: 제목에서 의미없는 단어가 나올 수 있음 → `_KEYWORD` 플레이스홀더가 남으면 수동 rename
-- **카테고리는 others에서 시작**: 스크립트가 자동으로 `others`를 지정하므로 `--category` 옵션 없음
+- **노트는 전문을 읽고 작성**(권장 흐름): `ko/pdf/notes/{stem}.md`를 일부만 읽고 쓰지 않는다
+- **`ko/pdf/notes/{stem}.md`를 CLASS 노트로 옮기지 않기**: 권장 흐름에서 이 파일은 pdf2md 전문 노트다
+- **type은 article**: rename_notes plan이 review로 추정해도 CLASS PDF에는 접미사를 붙이지 않는다
+- **키워드 자동 추출 한계**(legacy): 제목에서 의미없는 단어가 나올 수 있음 → `_KEYWORD` 플레이스홀더가 남으면 수동 rename
+- **카테고리는 others에서 시작**: 노트를 `ko/others/`에 먼저 두고 리뷰 후 분류
 - **분류는 노트 리뷰 후**: frontmatter의 tag 수정 + `mv` 명령으로 최종 카테고리로 이동
 - **Key References DOI 링크 필수**: DOI 없는 문헌은 제외하거나 저널 홈페이지 링크 대체
 - **bilingual mirror 필수**: ko/en 쌍으로 생성, en 버전 tags의 `ko` → `en` 변경 잊지 말 것
-- **dry-run 먼저**: 키워드 포함 파일명 충돌 가능성 있으므로 반드시 dry-run 확인 후 실행
+- **dry-run 먼저**: `rename_notes.py apply --dry-run`(권장) 또는 `process_pdf_class.py --dry-run`(legacy) 확인 후 실행
+- **기존 노트 보완은 다룰 때만**: 위 "전환 상태" 절차대로 하고 `log`에 기록
