@@ -77,12 +77,16 @@ def main():
     ap.add_argument("--lite", action="store_true", help="replace inline HTML (<sup>, <mark>) with plain markdown")
     ap.add_argument("--force", action="store_true", help="re-convert even if the .md already exists")
     a = ap.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)  # keep stdout/stderr in order when piped
 
     src = pathlib.Path(a.dir).resolve()
     out = pathlib.Path(a.out_dir).resolve() if a.out_dir else src / "notes"
-    out.mkdir(parents=True, exist_ok=True)
 
     pdfs = sorted(p for p in src.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+    if not pdfs:
+        print(f"No PDF files in {src}")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
     failed, done, skipped = [], 0, 0
     for i, pdf in enumerate(pdfs, 1):
         if (out / (pdf.stem + ".md")).exists() and not a.force:
@@ -96,6 +100,11 @@ def main():
         except Exception as e:  # keep going with the remaining PDFs
             print(f"  FAILED: {type(e).__name__}: {e}", file=sys.stderr)
             failed.append(pdf.name)
+        finally:  # no leftover empty <name>.img/ (failed PDF, or no figures kept)
+            try:
+                (out / (pdf.stem + ".img")).rmdir()
+            except OSError:  # not empty or does not exist
+                pass
 
     print(f"\nDone: converted {done}, skipped {skipped}, failed {len(failed)}  ->  {out}")
     if failed:
