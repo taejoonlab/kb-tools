@@ -4,8 +4,8 @@ trigger:  방법 프로토콜 논문 PDF 1개를 Obsidian MD 노트로 변환할
            Methods in Molecular Biology / Current Protocols / Bio-protocol / JoVE 등 프로토콜 전문지)
 input:    PDF 파일 경로 ({lang}/pdf/*-protocol.pdf 또는 프로토콜 전문지 PDF)
 output:   {lang}/protocols/{Author}{Year}_{Journal}_{Keyword}.md
-          {lang}/pdf/notes/{stem}_extracted.txt
-script:   process_pdf.py --no-rename --output-dir {lang}/protocols/
+          {lang}/pdf/notes/{stem}.md + {stem}.img/  (pdf2md 전문 노트, gitignore)
+script:   pdf2md/pdf2md.sh, pdf2md/rename_notes.py  (SKILL.md Step 1·1b)
 related:  SKILL.md (원저 연구), SKILL_REVIEW.md (리뷰 논문), SKILL_CLASS.md (수업용),
           SKILL_MONTHLY.md (대량 처리), SKILL_RAWDATA.md (raw-data accession / RawDataAvailable 태그)
 -->
@@ -38,28 +38,29 @@ pip install pymupdf
 
 ## 사용법 (2단계 파이프라인)
 
-### Phase 1 (Python): 텍스트 추출 + 파일명 정리
-파일명이 이미 `(FirstAuthor)(Year)_(Journal)-protocol.pdf` 형식으로 확정돼 있다면
-`--no-rename` 과 `--output-dir` 을 지정한다.
+### Phase 1 (Python): pdf2md 전문 노트 + 이름 정리
+
+`SKILL.md`의 Step 1·1b와 같다(원저·리뷰·프로토콜 공통):
 
 ```bash
-python3 tools/process_pdf.py ko/pdf/Author2024_Journal-protocol.pdf \
-  --no-rename \
-  --output-dir ko/protocols/
+bash tools/pdf2md/pdf2md.sh ko/pdf --lite                 # ko/pdf/notes/{stem}.md + {stem}.img/
+python3 tools/pdf2md/rename_notes.py plan ko/pdf          # keyword 입력, type=protocol 확인
+python3 tools/pdf2md/rename_notes.py apply ko/pdf --dry-run
+python3 tools/pdf2md/rename_notes.py apply ko/pdf --check-dir ko/protocols
 ```
 
 실행 결과:
-- `ko/pdf/notes/Author2024_Journal-protocol_extracted.txt` — 추출 텍스트
-- `extract/YYYY-MM-DD_pNN.txt` — 추출 텍스트 (날짜별 통합, git tracked)
-- `ko/protocols/Author2024_Journal.md` — TODO 스켈레톤
+- `ko/pdf/Author2024_Journal_Keyword-protocol.pdf` — 정리된 PDF
+- `ko/pdf/notes/Author2024_Journal_Keyword-protocol.md` — PDF **전문** 노트(텍스트), 그림은 같은 이름의 `.img/`
+- MD 스켈레톤은 만들지 않는다. Phase 2에서 LLM이 노트를 직접 작성하고, 작성 후 노트 전문을
+  `extract/YYYY-MM-DD.txt`에 추가한다(`SKILL.md` "extract_file 필수" 참조).
 
-> **⚠️ `process_pdf.py`는 MD 스켈레톤만 생성**한다 (TODO placeholder).
-> 실제 상세 요약은 Phase 2에서 LLM이 처리한다.
+> legacy `process_pdf.py`(30페이지·50,000자 잘림)는 새 작업에 쓰지 않는다.
 
 ### Phase 2 (LLM): 추출 텍스트 → 상세 프로토콜 노트
 
-`ko/pdf/notes/Author2024_Journal-protocol_extracted.txt` 를 읽고
-아래 형식으로 `ko/protocols/Author2024_Journal.md` 를 작성한다.
+`ko/pdf/notes/Author2024_Journal_Keyword-protocol.md` **전문**을 끝까지 읽고(그림은 `[IMAGE:]` 파일을 필요할 때만 연다)
+아래 형식으로 `ko/protocols/Author2024_Journal_Keyword.md` 를 작성한다.
 
 **LLM 처리 지시** (프론트매터 규칙은 `SKILL.md`의 "Tag 입력 필수 / extract_file 필수 / log 필수" 참조):
 
@@ -159,11 +160,12 @@ commit 메시지 형식: `add: ko protocol {Author}{Year}_{Journal}_{Keyword}`
 
 ```
 ko/pdf/
-└── Author2024_Journal-protocol.pdf        # 원본 PDF (gitignore)
+└── Author2024_Journal_Keyword-protocol.pdf   # rename_notes.py로 정리된 PDF (gitignore)
 ko/pdf/done/protocol/
 └── Author2024_Journal_Keyword.pdf         # 노트 완료 후 이동 (노트 stem 이름, gitignore)
 ko/pdf/notes/
-└── Author2024_Journal-protocol_extracted.txt   # 추출 텍스트 (gitignore)
+├── Author2024_Journal_Keyword-protocol.md     # pdf2md 전문 노트 (gitignore)
+└── Author2024_Journal_Keyword-protocol.img/   # 그림 (gitignore)
 ko/protocols/
 └── Author2024_Journal_Keyword.md          # 최종 프로토콜 노트 (tracked)
 extract/
@@ -206,7 +208,7 @@ extract/
 |------|-----------------|------------------------|------------------|
 | 출력 위치 | `ko/articles/` | `ko/reviews/` | `ko/protocols/` |
 | PDF 파일명 접미사 | 없음 | `-review` | `-protocol` |
-| process_pdf.py 옵션 | 기본 (`--dry-run` 권장) | `--no-rename --output-dir ko/reviews/` | `--no-rename --output-dir ko/protocols/` |
+| Phase 1 | pdf2md + `rename_notes.py` | 동일 (`type`=`review`) | 동일 (`type`=`protocol`) |
 | 섹션 구조 | Background / Key Experiment Methods / Results / Perspective | Overview / Key Topics / Key Findings / Perspective / Key References | Overview / Materials & Setup / Procedure / Applications & Expected Results / Notes & Troubleshooting / Perspective |
 | 내용 초점 | 발견·결과 중심 | 분야 종합 + 참고 문헌 | 재현 가능한 절차(how-to) 중심 |
 | bilingual mirror | (현재 vault는 `ko`만 생성) | 없음 (ko만) | 없음 (ko만) |
@@ -217,4 +219,4 @@ extract/
 - **계산 프로토콜**: Materials & Setup에 소프트웨어 버전·의존성·입력 데이터·실행 환경을 명시
 - **`-protocol` 접미사**: 노트 파일명에는 붙이지 않음 (PDF만 붙임)
 - **bilingual mirror 불필요**: 프로토콜 노트는 `ko/protocols/`만 생성
-- **파일명 자동 추출 실패 빈번**: `process_pdf.py` 결과를 PDF 파일명·DOI와 반드시 대조 후 교정
+- **이름 정리는 `rename_notes.py`로**: plan은 프로토콜 전문지 DOI·저널명으로 `protocol`을 추정하지만, 일반 저널·프리프린트의 how-to 논문은 `type`을 직접 `protocol`로 고친다

@@ -14,9 +14,10 @@ tools/
 
 ## Features
 
-### process_pdf.py
+### process_pdf.py (legacy)
 
-PyMuPDF-based PDF processing script.
+PyMuPDF-based PDF processing script. **Legacy**: it reads only the first 30 pages and stores at most 50,000 characters,
+so notes written from it miss later sections. New work uses `pdf2md/` (below).
 
 ```bash
 python3 process_pdf.py <pdf_path> [--dry-run]
@@ -88,10 +89,11 @@ cd .. && git add tools && git commit -m "update: tools submodule"
 See [SKILL.md](SKILL.md) for the full guide.
 
 Quick summary:
-1. **Classify**: Distinguish review vs. original research articles
-2. **Extract**: Run `process_pdf.py` with `--dry-run` first, then process
-3. **Verify**: Check that suggested filenames don't collide with existing `ko/articles/` or `en/articles/`
-4. **Generate**: Use an LLM to write MD notes (original research only)
-5. **Translate**: Create English versions in `en/articles/`
-6. **Metadata**: Append processing info (LLM model, tool, date) to each MD file
-7. **Commit**: Use `{action}: {lang} {description}` format (e.g., `add: en Wu2021_NatComm`)
+1. **Convert**: Run `pdf2md/pdf2md.sh` (or `pdf2md.ps1`) on the PDF folder → full-text notes + figures in `notes/`
+2. **Rename**: `pdf2md/rename_notes.py plan` → an LLM reads each note, fills `keyword` and checks `type`
+   (article/review/protocol/sm/news) → `apply --dry-run` → `apply --check-dir ko/articles ...`
+3. **Generate**: An LLM reads the **whole** note (figures only when needed) and writes the MD note
+   (`SKILL.md` for articles, `SKILL_REVIEW.md` / `SKILL_PROTOCOL.md` for reviews / protocols)
+4. **Translate**: Create English versions in `en/articles/`
+5. **Metadata**: Append processing info (LLM model, tool, date) to each MD file
+6. **Commit**: Use `{action}: {lang} {description}` format (e.g., `add: en Wu2021_NatComm`)

@@ -1,9 +1,9 @@
 <!--
 trigger:  원저 연구 논문 PDF 1개를 Obsidian MD 노트로 변환할 때
 input:    PDF 파일 경로 ({lang}/pdf/*.pdf, -review 접미사 없는 것)
-output:   {lang}/articles/{Author}{Year}_{Journal}.md
-          {lang}/pdf/notes/{stem}_extracted.txt
-script:   process_pdf.py
+output:   {lang}/articles/{Author}{Year}_{Journal}_{Keyword}.md
+          {lang}/pdf/notes/{stem}.md + {stem}.img/   (pdf2md 전문 노트 + 그림, gitignore)
+script:   pdf2md/pdf2md.sh (또는 pdf2md.ps1), pdf2md/rename_notes.py   (process_pdf.py는 legacy)
 related:  SKILL_REVIEW.md (리뷰 논문), SKILL_PROTOCOL.md (방법 프로토콜), SKILL_CLASS.md (수업용),
           SKILL_MONTHLY.md (대량 처리), SKILL_RAWDATA.md (raw-data accession / RawDataAvailable 태그)
 -->
@@ -15,8 +15,10 @@ PDF 논문을 읽고 Obsidian용 MD 노트를 생성하는 자동화 워크플�
 
 ## 1회 설정
 ```bash
-pip install pymupdf
+pip install pymupdf4llm          # pdf2md (pymupdf 포함)
+pip install rapidocr             # 선택: 스캔 PDF OCR
 ```
+Ubuntu/WSL2에서 system pip가 막혀 있으면 venv 사용 — `pdf2md/README.md` 참조.
 
 ## 사용법
 
@@ -52,68 +54,69 @@ Current Protocols·Bio-protocol·JoVE 등) 게재본, 또는 절차(step-by-step
 **Extract 병합 규칙**:
 - Companion 파일의 추출 텍스트는 **원 논문의 extract에 추가(append)** 한다.
 - 최종 extract는 원 논문을 기준으로 하나의 파일로 통합된다.
-- `notes/` 내 extract 파일에서 `===== [SM] ... =====` 또는 `===== [NEWS] ... =====` 구분자로 병합 내용을 확인할 수 있다.
+- `extract/`의 원 논문 블록(`===== <note-stem> =====`) 안에 companion 노트(`notes/{MainStem}-sm.md` 등) 전문을
+  `===== [SM] ... =====` 또는 `===== [NEWS] ... =====` 구분자와 함께 이어 붙인다.
+- `rename_notes.py plan`은 해설 기사 자체의 DOI를 찾으므로, `-sm`/`-news` 행은 **원 논문**의 author/year/journal/keyword로 고친다.
 
 **파일명 규칙**:
 - Supplement: 원 논문의 파일명에 `-sm`을 추가 (`{MainStem}-sm.pdf`)
 - News/Comment: 원 논문의 파일명에 `-news`를 추가 (`{MainStem}-news.pdf`)
 - 여러 논문을 참조하는 Comment의 경우, 가장 관련된 논문의 extract에 병합
 
-### Step 1: PDF 텍스트 추출 + 파일명 정리 (1회 1개 PDF)
+### Step 1: pdf2md로 전문 노트 + 그림 생성
 ```bash
-python3 process_pdf.py <pdf_path> [--dry-run]
+bash tools/pdf2md/pdf2md.sh ko/pdf --lite                                        # Linux / WSL2
+powershell -ExecutionPolicy Bypass -File tools\pdf2md\pdf2md.ps1 -Dir ko\pdf -Lite   # Windows
 ```
-- 텍스트 추출 및 DOI/저자/저널 자동 검색
-- `notes/`에 추출 텍스트 파일 + MD 스켈레톤 생성
-- `notes/00_processing_log.md`에 진행 기록
+- PDF **전체**를 `ko/pdf/notes/{stem}.md`(텍스트 전용)와 `ko/pdf/notes/{stem}.img/`(그림)로 변환한다.
+  그림은 md 안에 `[IMAGE: {stem}.img/{stem}.pdf-0003-02.jpg]` 텍스트 줄로 남는다(파일명에 페이지 번호).
+- 이미 `notes/{stem}.md`가 있는 PDF는 건너뛰므로 여러 번 실행해도 된다. 실패한 PDF는 끝에 목록으로 출력된다.
+- 스캔 PDF는 rapidocr가 설치돼 있으면 자동 OCR된다.
 
-> **타임아웃**: `extract_text(pdf_path, max_pages=30, timeout=120)`은 **항상** SIGALRM 타임아웃
-> (기본 120초)을 적용한다. `process_pdf.py`를 CLI로 쓰든, `extract_text()`를 직접 import해서
-> 쓰든 손상·초대형 PDF에서 무한 대기하지 않고 `ProcessingTimeout`을 던진다. 배치 스크립트에서
-> 직접 호출할 때도 별도 alarm을 걸 필요 없이 `try/except ProcessingTimeout`로 개별 PDF를 건너뛰면
-> 된다. (메인 스레드가 아니면 SIGALRM 미지원이라 타임아웃은 자동 생략된다.)
+> **왜 바꿨나**: legacy `process_pdf.py`는 앞 30페이지만 읽고 추출본도 50,000자에서 잘라,
+> 후반부(Methods·Results·Data Availability)가 빠진 채 노트가 작성됐다. pdf2md 노트는 전문이고 PDF보다
+> 토큰이 훨씬 적으며, 그림은 필요한 것만 열어 볼 수 있다.
 
-> **⚠️ 주의**: `process_pdf.py`의 저자·저널 자동 추출은 **자주 실패**한다.
-> - 저자 추출: PDF별 author format 편차 커서 `Unknown`으로 떨어지는 경우 많음
-> - 저널 추출: 내장 저널 매핑 테이블이 매우 제한적 → mismatch 빈번
-> - `--dry-run`으로 제안된 이름을 **반드시 사람이 검증**한 후 실제 rename
-
-### Step 1b: PDF 이름 직접 수정 (권장)
-`process_pdf.py`의 자동 이름 추천을 신뢰하지 말고, 추출된 텍스트에서 DOI/저자/저널을 직접 확인 후 수동 rename:
-
+### Step 1b: 노트를 읽고 PDF·노트 이름 정리 (`rename_notes.py`)
 ```bash
-# 예시: 원저
-mv "Unknown2024_Cartilage.pdf" "Zhou2024_ACSNano.pdf"
-# 예시: 리뷰
-mv "Unknown2015_Cartilage.pdf" "Green2015_GenesDis-review.pdf"
+python3 tools/pdf2md/rename_notes.py plan ko/pdf          # -> ko/pdf/notes/rename_plan.tsv
 ```
-
-#### 이름 충돌 방지
-**절대 batch rename 하지 말 것.** `process_pdf.py`는 서로 다른 PDF에 동일한 이름을 추천할 수 있어(저자/저널 추출 실패 시), 나중에 처리된 파일이 먼저 파일을 **조용히 덮어씀**.
-
-→ **dry-run으로 충돌을 먼저 확인**하고, 충돌이 예상되면 1개씩 수동 처리
-
-#### 기존 기사와 이름 중복 확인
-새로 생성할 MD 파일명이 `ko/articles/` 또는 `en/articles/`에 이미 존재하는지 확인한다:
-
+- 노트 앞부분과 Crossref 제목을 대조해 DOI를 **검증**한 뒤(첫 DOI가 참고문헌인 경우가 많음) 저자(제1저자 성)·
+  연도(인쇄본)·저널(`doi_journal_map.json`)·유형(article/review/protocol/sm/news)을 채운다.
+- **LLM이 할 일**: `rename_plan.tsv`의 각 행에 대해 `notes/{stem}.md`의 제목·초록을 읽고
+  1. `keyword`를 채운다(주제 단어를 `+`로 연결, 예 `scRNAseq+Chondrocyte+OA`).
+  2. `type`이 Step 0 기준에 맞는지 확인한다(예: "Step-by-step protocol" → `protocol`).
+  3. `check` 열의 항목을 확인·수정한다:
+     `NO-VERIFIED-DOI`(모든 필드 직접 입력), `doi-from-title-search`, `group-or-no-author`(컨소시엄 등),
+     `journal-crossref-*`(약어 확인 후 `doi_journal_map.json`에 추가), `preprint-match`(DOI 없는 저널의 프리프린트가
+     잡힘 → 실제 저널로 수정), `existing name changes`, `news`/`sm`(**원 논문**의 author/year/journal/keyword 사용 →
+     `{MainStem}-news`, `{MainStem}-sm`).
+- 확인 후 적용:
 ```bash
-# dry-run 결과와 기존 파일 비교
-for f in *.pdf; do
-  target=$(python3 process_pdf.py "$f" --dry-run 2>&1 | grep "대상 이름" | awk '{print $NF}')
-  base="${target%.pdf}"
-  [[ -f "ko/articles/${base}.md" ]] && echo "⚠️  중복: $target (ko/articles/에 이미 존재)"
-  [[ -f "en/articles/${base}.md" ]] && echo "⚠️  중복: $target (en/articles/에 이미 존재)"
-done
+python3 tools/pdf2md/rename_notes.py apply ko/pdf --dry-run
+python3 tools/pdf2md/rename_notes.py apply ko/pdf \
+  --check-dir ko/articles --check-dir en/articles --check-dir ko/reviews --check-dir ko/protocols
+python3 tools/pdf2md/rename_notes.py undo ko/pdf          # 마지막 apply 되돌리기
 ```
-
-중복이 발견되면 해당 PDF는 건너뛰거나 파일명을 수정한다.
+- apply는 PDF·`{stem}.md`·`{stem}.img/`·그림 파일·md 안 `[IMAGE:]` 경로를 **같은 stem**으로 바꾼다
+  (pdf2md는 `notes/{stem}.md` 존재로 skip을 판단하므로 PDF와 노트 stem이 같아야 한다).
+- 잘못된 토큰·`Unknown`/`XXXX`·중복 대상(대소문자 무시)·기존 파일·`--check-dir`의 기존 노트가 하나라도 있으면
+  **아무것도 바꾸지 않는다**. 따라서 여러 PDF를 한 번에 정리해도 덮어쓰기가 생기지 않는다.
+- `keyword`가 빈 행은 건너뛴다(프로젝트 범위 밖 PDF는 비워 두면 그대로 남음).
+- **`mv`로 수동 rename 하지 말 것** — 노트·그림과 이름이 어긋난다. 수정은 plan을 고친 뒤 apply로 한다.
 
 ### Step 2: MD 내용 생성 (LLM에 요청)
 **원저 연구 논문만** 이 스킬로 처리한다. 리뷰 논문은 `SKILL_REVIEW.md`를 사용한다.
 
+- 입력은 `ko/pdf/notes/{stem}.md` **전체**다. 일부만 읽고(앞부분·`head`·길이 제한) 노트를 쓰지 않는다.
+  파일이 커서 한 번에 못 읽으면 나눠서 끝까지 읽는다(Methods·Results·Data Availability·Figure legend 포함).
+- 그림은 `[IMAGE: ...]` 줄의 파일(`ko/pdf/notes/{stem}.img/...`)을 **필요할 때만** 열어 본다
+  (Figure legend만으로 부족한 결과 해석 등).
+- 노트 파일명은 PDF stem에서 `-review`/`-protocol`을 뺀 것이다(`{Author}{Year}_{Journal}_{Keyword}.md`).
+
 ### Tag 입력 필수
 MD 파일 생성 전, **반드시 태그(읽은 년월, YYYY-MM 형식)를 입력**받는다.
-- `process_pdf.py`가 자동으로 프롬프트를 띄우며, Enter 시 오늘 날짜 기준 태그가 설정된다.
+- LLM이 사용자에게 묻는다. 답이 없거나 "기본"이면 오늘 날짜 기준 태그(`YYYY-MM`)를 쓴다.
 - YAML frontmatter에 `tags: [YYYY-MM]` 형식으로 포함된다.
 
 추출된 텍스트를 읽고 아래 형식으로 `ko/articles/` 에 Obsidian markdown 파일을 생성:
@@ -168,6 +171,13 @@ log:
 frontmatter에 `extract_file`을 기록하여 노트↔원문 추출 텍스트를 연결한다.
 - 값은 통합 추출본(분할 시 해당 part 파일)의 경로: `extract/YYYY-MM-DD_pNN.txt`
 - 해당 파일 안에서 `===== <note-stem> =====` 앵커로 이 논문 블록을 찾을 수 있다.
+- 블록 내용은 pdf2md 노트 전문이다. 노트를 작성한 뒤 추가한다(앵커는 `-review`/`-protocol`을 뺀 노트 stem):
+```bash
+pdf=Liu2021_FrontCellDevBiol_EIImbalance+Schizophrenia-review      # ko/pdf/notes/ 의 stem
+note=${pdf%-review}; note=${note%-protocol}                          # 노트 stem
+{ printf '===== %s =====\n\n' "$note"; cat "ko/pdf/notes/$pdf.md"; printf '\n\n=====\n\n'; } \
+  >> "extract/$(date +%F).txt"
+```
 
 ### log 필수 (에이전트 변경 이력)
 frontmatter의 `log`는 **에이전트가 노트를 생성/수정할 때마다 한 줄씩 append**하는 변경 이력이다.
@@ -182,27 +192,21 @@ frontmatter의 `log`는 **에이전트가 노트를 생성/수정할 때마다 �
 섹션에만 구분해 넣는다. 판정 신호구·형식·`scan_accessions.py` 사용법은 **`SKILL_RAWDATA.md`** 참조.
 en/ko 미러 양쪽에 동일하게 반영하고 `log`에 edit 항목을 append한다.
 
-배치 처리 시 리뷰 논문을 걸러내려면:
+여러 노트를 처리할 때 원저만 고르려면(리뷰·프로토콜·companion은 각 스킬로):
 ```bash
-# MD 생성 대상에서 리뷰 제외: *-review_extracted.txt 는 건너뜀
-for f in notes/*_extracted.txt; do
-  base=$(basename "$f" _extracted.txt)
-  [[ "$base" == *-review ]] && echo "SKIP review: $base" && continue
+for f in ko/pdf/notes/*.md; do
+  base=$(basename "$f" .md)
+  [[ "$base" == *-review || "$base" == *-protocol || "$base" == *-sm || "$base" == *-news ]] \
+    && echo "SKIP: $base" && continue
   echo "PROCESS: $base"
 done
 ```
 
-### 배치 처리 (deprecated)
-> **⚠️ 배치 처리 권장하지 않음.** 아래 이유로 PDF는 1개씩 수동 처리할 것:
-> 1. 이름 충돌: 동일 target name → silent overwrite
-> 2. 타임아웃: 대용량 PDF(17+ page, 고해상도 이미지)는 extract_text()에서 오래 걸릴 수 있음 —
->    `extract_text`가 기본 120초에서 `ProcessingTimeout`을 던지므로, 배치에서는 이를 잡아 개별 PDF를 건너뛴다
-> 3. 저자/저널 오검출: batch로 처리하면 검증 누락 → `Unknown` 이름 그대로 남음
->
-> 부득이 배치가 필요하다면 dry-run을 먼저 수행하고 로그에서 충돌 확인:
-> ```bash
-> for f in *.pdf; do python3 process_pdf.py "$f" --dry-run 2>&1 | grep "대상 이름"; done | sort | uniq -c
-> ```
+### 여러 PDF 처리
+pdf2md와 `rename_notes.py`는 폴더 단위로 동작하고 충돌 검사가 내장돼 있어 여러 PDF를 한 번에 정리해도 된다.
+노트 내용(Step 2)은 논문마다 노트 전문을 읽고 1개씩 작성한다. 대량 처리 절차는 `SKILL_MONTHLY.md` 참조.
+
+> legacy `process_pdf.py`(텍스트 30페이지·50,000자 제한, 이름 자동 추천 부정확)는 새 작업에 쓰지 않는다.
 
 ### Step 3: LLM 처리 메타데이터 기록
 
@@ -252,14 +256,19 @@ commit 메시지 형식: `{action}: {lang} {description}` (예: `add: en Wu2021_
 ## 파일 구조
 ```
 ko/pdf/                                              # 미처리 PDF (gitignore)
-├── (FirstAuthor)(Year)_(Journal)_(Keyword).pdf      # 원저 연구
-├── (FirstAuthor)(Year)_(Journal)-review.pdf         # 리뷰 논문
-├── (FirstAuthor)(Year)_(Journal)-sm.pdf             # Supplement (부속 자료)
-├── (FirstAuthor)(Year)_(Journal)-news.pdf           # News/Comment (소개 글)
+├── (FirstAuthor)(Year)_(Journal)_(Keyword).pdf           # 원저 연구 (rename_notes.py가 정리)
+├── (FirstAuthor)(Year)_(Journal)_(Keyword)-review.pdf    # 리뷰 논문
+├── (FirstAuthor)(Year)_(Journal)_(Keyword)-protocol.pdf  # 방법 프로토콜
+├── (MainStem)-sm.pdf                                     # Supplement (부속 자료)
+├── (MainStem)-news.pdf                                   # News/Comment (소개 글)
 ├── done/                                            # 노트 완료된 PDF (노트 stem 이름으로)
 │   ├── (FirstAuthor)(Year)_(Journal)_(Keyword).pdf  # 원저·뉴스
 │   └── review/(FirstAuthor)(Year)_(Journal)_(Keyword).pdf  # 리뷰
 └── notes/                                           # 작업 아티팩트 (gitignore)
+    ├── {stem}.md                                    # pdf2md 전문 노트 (PDF와 같은 stem)
+    ├── {stem}.img/                                  # 그림 ({stem}.pdf-PPPP-NN.jpg)
+    ├── rename_plan.tsv                              # rename_notes.py plan 결과 (keyword 입력)
+    └── rename_log.tsv                               # apply 기록 (undo용)
 ko/articles/
 └── (FirstAuthor)(Year)_(Journal)_(Keyword).md       # 원저 연구 노트 (이 스킬)
 ko/reviews/
@@ -283,7 +292,7 @@ extract/                                             # 통합 추출 텍스트 (
 
 **Companion 파일 처리 요약**:
 - Supplement(`-sm`)와 News/Comment(`-news`)는 PDF 파일명에 접미사를 추가하여 표시
-- Extract 텍스트는 원 논문의 extract 파일(`notes/{stem}_extracted.txt`)에 병합
+- Extract 텍스트는 `extract/`의 원 논문 블록에 companion 노트 전문을 병합
 - 독립형 뉴스(News Highlights, Market Reports 등)는 `(Journal)(Year)-news-(Keyword).pdf` 형식으로 별도 관리
 
 각 MD 파일의 최종 구조:
@@ -306,13 +315,13 @@ extract/                                             # 통합 추출 텍스트 (
 ```
 
 ## 주의사항 (Batch Processing Lessons)
-- **덮어쓰기 위험**: 동일 target name이 추천되면 조용히 덮어씀 → dry-run 필수
-- **리뷰 구분**: 리뷰 논문은 `-review.pdf` 접미사, `ko/reviews/`에 별도 생성 (`SKILL_REVIEW.md` 참조)
-- **저자 추출 한계**: PDF별 author format 편차 큼 → 반드시 DOI로 논문 조회 후 직접 확인
-- **저널 매핑 한계**: `process_pdf.py`의 저널 prefix 매핑은 주요 저널 위주로만 되어 있음 (Science → Development 등 오류 발생). DOI prefix 확인 후 수동 보정 필요
-- **대용량 PDF 타임아웃**: `extract_text(pdf_path, max_pages=30, timeout=120)`은 항상 SIGALRM 타임아웃(기본 120초)을 적용해 손상·초대형 PDF에서 무한 대기하지 않고 `ProcessingTimeout`을 던진다. 필요 시 `timeout`/`max_pages` 인자로 조정
+- **노트는 전문을 읽고 작성**: `notes/{stem}.md`를 일부만 읽고 쓰지 않는다(legacy 추출본의 30페이지·50,000자 잘림 문제의 재발 방지)
+- **이름 정리는 `rename_notes.py`로만**: 수동 `mv`는 노트·그림과 stem이 어긋나고 덮어쓰기 위험이 있다. apply는 충돌 시 전체 중단
+- **리뷰 구분**: 리뷰 논문은 `-review.pdf` 접미사, `ko/reviews/`에 별도 생성 (`SKILL_REVIEW.md` 참조). plan의 `type` 추정은 반드시 확인
+- **저자**: Crossref 제1저자 성. 컨소시엄(`group-or-no-author`)·DOI 미검증 행은 노트의 저자 목록으로 직접 확인
+- **저널 매핑**: `doi_journal_map.json`에 없는 저널은 Crossref 약어로 채워지고 `check`에 표시됨 → 약어 확인 후 map에 추가
+- **DOI 없는 저널**: 같은 제목의 프리프린트가 잡힐 수 있음(`preprint-match`) → 실제 게재 저널로 수정
 - **2개 언어 디렉토리**: MD 노트는 `{lang}/articles/`에 생성 (en/ko bilingual mirror)
-- `process_pdf.py`의 자동 추천 이름은 **참고용**으로만 사용하고, 최종 파일명은 사람이 직접 결정
 - **bilingual mirror 필수**: 원저 연구는 항상 `ko/articles/`와 `en/articles/` 쌍으로 생성
 
 ## 품질 검증 (Metadata/Content QA) — 2026-07 kb-taejoon 감사에서 도출

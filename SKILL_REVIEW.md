@@ -2,9 +2,9 @@
 trigger:  리뷰 논문 PDF 1개를 Obsidian MD 노트로 변환할 때
           (파일명에 -review 접미사, 또는 제목/초록에 "Review Article" 명시)
 input:    PDF 파일 경로 ({lang}/pdf/*-review.pdf)
-output:   {lang}/reviews/{Author}{Year}_{Journal}.md  (-review 접미사 제거)
-          {lang}/pdf/notes/{stem}_extracted.txt
-script:   process_pdf.py --no-rename --output-dir {lang}/reviews/
+output:   {lang}/reviews/{Author}{Year}_{Journal}_{Keyword}.md  (-review 접미사 제거)
+          {lang}/pdf/notes/{stem}.md + {stem}.img/  (pdf2md 전문 노트, gitignore)
+script:   pdf2md/pdf2md.sh, pdf2md/rename_notes.py  (SKILL.md Step 1·1b)
 related:  SKILL.md (원저 연구), SKILL_PROTOCOL.md (방법 프로토콜), SKILL_CLASS.md (수업용),
           SKILL_MONTHLY.md (대량 처리), SKILL_RAWDATA.md (raw-data accession / RawDataAvailable 태그)
 -->
@@ -25,36 +25,28 @@ pip install pymupdf
 
 ## 사용법 (2단계 파이프라인)
 
-### Phase 1 (Python): 텍스트 추출 + 파일명 정리
+### Phase 1 (Python): pdf2md 전문 노트 + 이름 정리
 
-파일명이 이미 `(FirstAuthor)(Year)_(Journal)-review.pdf` 형식으로 확정되어 있다면
-`--no-rename` 과 `--output-dir` 을 반드시 지정한다.
+`SKILL.md`의 Step 1·1b와 같다(원저·리뷰·프로토콜 공통):
 
 ```bash
-# 단일 파일
-python3 tools/process_pdf.py ko/pdf/Author2024_Journal-review.pdf \
-  --no-rename \
-  --output-dir ko/reviews/
-
-# 배치 (전체 review PDF)
-for f in ko/pdf/*-review.pdf; do
-  python3 tools/process_pdf.py "$f" \
-    --no-rename \
-    --output-dir ko/reviews/
-done
+bash tools/pdf2md/pdf2md.sh ko/pdf --lite                 # ko/pdf/notes/{stem}.md + {stem}.img/
+python3 tools/pdf2md/rename_notes.py plan ko/pdf          # keyword 입력, type=review 확인
+python3 tools/pdf2md/rename_notes.py apply ko/pdf --dry-run
+python3 tools/pdf2md/rename_notes.py apply ko/pdf --check-dir ko/reviews
 ```
 
 실행 결과:
-- `ko/pdf/notes/Author2024_Journal-review_extracted.txt` — 추출 텍스트
-- `extract/YYYY-MM-DD.txt` — 추출 텍스트 (날짜별 통합, git tracked)
-- `ko/reviews/Author2024_Journal.md` — TODO 스켈레톤
+- `ko/pdf/Author2024_Journal_Keyword-review.pdf` — 정리된 PDF
+- `ko/pdf/notes/Author2024_Journal_Keyword-review.md` — PDF **전문** 노트(텍스트), 그림은 같은 이름의 `.img/`
+- MD 스켈레톤은 만들지 않는다. Phase 2에서 LLM이 노트를 직접 작성하고, 작성 후 노트 전문을
+  `extract/YYYY-MM-DD.txt`에 추가한다(`SKILL.md` "extract_file 필수" 참조).
 
-> **⚠️ `process_pdf.py`는 MD 스켈레톤만 생성**한다 (TODO placeholder).
-> 실제 상세 요약은 Phase 2에서 LLM이 처리한다.
+> legacy `process_pdf.py`(30페이지·50,000자 잘림)는 새 작업에 쓰지 않는다.
 
 ### Phase 2 (LLM): 추출 텍스트 → 상세 MD 노트 생성
 
-`ko/pdf/notes/` 의 추출 텍스트를 읽고 LLM이 상세 요약을 작성한다.
+`ko/pdf/notes/{stem}.md` **전문**을 끝까지 읽고 LLM이 상세 요약을 작성한다(그림은 `[IMAGE:]` 파일을 필요할 때만 연다).
 
 **LLM 처리 지시**:
 - `tags: [{태그}]` — 태그 입력 필수 (예: `2026-07-CINDELA`)
@@ -64,8 +56,8 @@ done
 
 ### Phase 2: MD 내용 생성 (LLM에 요청)
 
-`ko/pdf/notes/Author2024_Journal-review_extracted.txt` 를 읽고
-아래 형식으로 `ko/reviews/Author2024_Journal.md` 를 작성한다.
+`ko/pdf/notes/Author2024_Journal_Keyword-review.md` 를 읽고
+아래 형식으로 `ko/reviews/Author2024_Journal_Keyword.md` 를 작성한다.
 
 **리뷰 노트 형식 (원저와 다름)**:
 
@@ -163,11 +155,12 @@ commit 메시지 형식: `add: ko review {Author}{Year}_{Journal}_{Keyword}`
 
 ```
 ko/pdf/
-└── Author2024_Journal-review.pdf       # 원본 PDF (gitignore)
+└── Author2024_Journal_Keyword-review.pdf   # rename_notes.py로 정리된 PDF (gitignore)
 ko/pdf/done/review/
 └── Author2024_Journal_Keyword.pdf      # 노트 완료 후 이동 (노트 stem 이름, gitignore)
 ko/pdf/notes/
-└── Author2024_Journal-review_extracted.txt  # 추출 텍스트 (gitignore)
+├── Author2024_Journal_Keyword-review.md      # pdf2md 전문 노트 (gitignore)
+└── Author2024_Journal_Keyword-review.img/    # 그림 (gitignore)
 ko/reviews/
 └── Author2024_Journal_Keyword.md       # 최종 리뷰 노트 (tracked)
 extract/
@@ -204,14 +197,14 @@ extract/
 |------|-----------------|------------------------|
 | 출력 위치 | `ko/articles/` | `ko/reviews/` |
 | PDF 파일명 | `-review` 없음 | `-review` 접미사 |
-| process_pdf.py 옵션 | 기본 (`--dry-run` 권장) | `--no-rename --output-dir ko/reviews/` |
+| Phase 1 | pdf2md + `rename_notes.py` | 동일 (plan의 `type`=`review` 확인) |
 | 섹션 구조 | Background / Key Experiment Methods / Results / Perspective | Overview / Key Topics / Key Findings / Perspective / Key References |
 | 내용 깊이 | Methods·Results 중심 | 전체 내용 종합 + 참고 문헌 |
 | bilingual mirror | 필수 (`en/articles/` 쌍) | 없음 (ko만) |
 
 ## 주의사항
 
-- **파일명 자동 추출 실패 빈번**: `process_pdf.py` 결과를 PDF 파일명과 반드시 대조 후 교정
+- **이름 정리는 `rename_notes.py`로**: plan의 `type` 추정(review)과 `check` 열을 반드시 확인 후 apply
 - **`-review` 접미사**: 노트 파일명에는 `-review`를 붙이지 않음 (PDF만 붙임)
 - **bilingual mirror 불필요**: 리뷰 노트는 `ko/reviews/`만 생성, `en/reviews/` 없음
 - **Key References DOI 링크 필수**: DOI 없는 참고 문헌은 제외하거나 저널 홈페이지 링크 대체
