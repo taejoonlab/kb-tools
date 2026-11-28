@@ -41,6 +41,10 @@ ko/pdf/
     └── FirstAuthor2024_Journal.md             # MD skeleton
 ```
 
+### pdf2md/
+
+Batch-converts a folder of PDFs to text-only markdown plus separate figure images (jpg), for cheap LLM reading. Windows (`pdf2md.ps1`) and Linux/WSL2 (`pdf2md.sh`) wrappers around one Python converter. See [pdf2md/README.md](pdf2md/README.md).
+
 ### doi_journal_map.json
 
 External mapping table for DOI prefixes and full journal names to abbreviations. To add a new journal, edit this file only — no code changes required.
