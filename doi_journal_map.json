@@ -1,10 +1,11 @@
 {
   "_comment": "DOI prefix → journal abbreviation mapping for kb-chondro PDF processing",
-  "_updated": "2026-06-07",
+  "_updated": "2026-11-29",
 
   "doi_prefix_map": {
     "Cell Press / Elsevier": {
       "10.1016/j.cell": "Cell",
+      "10.1016/j.ajhg": "AmJHumGenet",
       "10.1016/j.joca": "OsteoarthritisCartilage",
       "10.1016/j.mod": "MechDev",
       "10.1016/j.jgg": "JGenetGenomics",
@@ -27,6 +28,7 @@
     },
     "Nature Publishing": {
       "10.1038/s41413": "BoneRes",
+      "10.1038/s41583": "NatRevNeurosci",
       "10.1038/s41586": "Nature",
       "10.1038/s41467": "NatCommun",
       "10.1038/s41597": "SciData",
@@ -127,6 +129,7 @@
     },
     "ASBMB / ASCB": {
       "10.1074/jbc": "JBC",
+      "10.1074/mcp": "MolCellProteomics",
       "10.1091/mbc": "MolBiolCell"
     },
     "Mary Ann Liebert": {
@@ -165,6 +168,7 @@
     },
     "Annual Reviews": {
       "10.1146/annurev-physiol": "AnnuRevPhysiol",
+      "10.1146/annurev-pharmtox": "AnnuRevPharmacolToxicol",
       "10.1146/annurev.cellbio": "AnnuRevCellDevBiol"
     },
     "Hindawi": {
