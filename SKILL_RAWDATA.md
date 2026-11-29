@@ -25,6 +25,17 @@ related:  SKILL.md (원저), SKILL_REVIEW.md (리뷰), SKILLS.md
 | ArrayExpress / BioStudies | `E-MTAB-####`, `E-GEOD-####` |
 | PRIDE / ProteomeXchange | `PXD######` |
 | MassIVE | `MSV#########` |
+| dbGaP | `phs######` (`phs######.v#.p#`) — 제한 접근 |
+| EGA | `EGAS###########`, `EGAD###########` — 제한 접근 |
+| GSA (NGDC/CNCB) | `CRA######`, `PRJCA#######`, `HRA######`, `OMIX######` |
+
+- 제한 접근(dbGaP, EGA)도 **본 연구가 기탁한 것이면** self-deposited로 취급한다(`raw_data:`에 DB 라벨만 적고, 본문에 "controlled access"를 명시).
+- BioProject(`PRJNA…`)는 `SRA` 라벨로 적는다. 라벨은 위 표의 DB 이름만 쓴다(`NCBI BioProject`, `GSA (NGDC)` 같은 변형 금지).
+- GenBank 서열 레코드(조립체 `JAGFVK…`, `CP…` 등)는 표에 없는 보조 accession이다. 같은 논문에 읽기(reads) accession이 있을 때만 `raw_data:`에 `GenBank: …`로 함께 적고, 단독으로는 태그 근거가 아니다.
+
+### raw data로 보지 않는 저장소 (태그·`raw_data:` 대상 아님)
+Zenodo, Dryad, figshare, Mendeley Data, GitHub, OSF, 학회·연구실 웹사이트(요약통계·코드·가공 데이터)는 **raw data 저장소가 아니다**.
+논문이 여기에만 데이터를 올렸다면 `RawDataAvailable` 태그와 `raw_data:`를 붙이지 않고, 본문 `Data Availability` 섹션에만 적는다.
 
 ## 핵심 구분: self-deposited vs cited
 accession이 본문에 등장한다고 모두 "이 논문의 raw data"는 아니다. **반드시 문맥으로 구분**한다.

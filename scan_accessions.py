@@ -35,8 +35,11 @@ LABELS = [
     ("E-MTAB-", "ArrayExpress"), ("E-GEOD-", "ArrayExpress"), ("E-PROT-", "ArrayExpress"),
     ("PXD", "PRIDE/ProteomeXchange"),
     ("MSV", "MassIVE"),
+    ("phs", "dbGaP"),
+    ("EGA", "EGA"),
+    ("CRA", "GSA"), ("PRJCA", "GSA"), ("HRA", "GSA"), ("OMIX", "GSA"),
 ]
-ORDER = ["GEO", "SRA", "ENA", "DDBJ", "ArrayExpress", "PRIDE/ProteomeXchange", "MassIVE"]
+ORDER = ["GEO", "SRA", "ENA", "DDBJ", "ArrayExpress", "PRIDE/ProteomeXchange", "MassIVE", "dbGaP", "EGA", "GSA"]
 
 ACC_RE = re.compile(
     r"\b("
@@ -45,7 +48,9 @@ ACC_RE = re.compile(
     r"PRJEB\d{3,}|ERP\d{5,}|ERR\d{5,}|ERX\d{5,}|"
     r"PRJDB\d{3,}|DRA\d{5,}|DRR\d{5,}|DRX\d{5,}|"
     r"E-MTAB-\d{3,}|E-GEOD-\d{3,}|E-PROT-\d{2,}|"
-    r"PXD\d{5,}|MSV\d{6,}"
+    r"PXD\d{5,}|MSV\d{6,}|"
+    r"phs\d{6}(?:\.v\d+\.p\d+)?|EGA[SDCN]\d{11}|"
+    r"CRA\d{6,}|PRJCA\d{5,}|HRA\d{5,}|OMIX\d{5,}"
     r")\b"
 )
 ANCHOR_RE = re.compile(r"^=====\s+(.+?)\s+=====\s*$")
