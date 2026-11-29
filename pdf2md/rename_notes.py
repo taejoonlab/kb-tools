@@ -425,8 +425,10 @@ def cmd_apply(src, out, a):
                 errs += conflicts(src, out, r["stem"], new)
         for d in a.check_dir or []:
             base = re.sub(r"-(review|protocol)$", "", new)
-            if (pathlib.Path(d) / f"{base}.md").exists():
-                errs.append(f"note exists in {d}")
+            # Korean notes carry a -ko suffix ({stem}-ko.md) so every note name is unique in the vault
+            for name in (f"{base}.md", f"{base}-ko.md"):
+                if (pathlib.Path(d) / name).exists():
+                    errs.append(f"note exists in {d} ({name})")
         if errs:
             errors.append((r["stem"], new, errs))
         todo.append((r, new))

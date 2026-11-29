@@ -20,6 +20,7 @@ Why: reading the markdown costs far fewer tokens than reading the PDF, and the L
 | `pdf2md.ps1` | Windows wrapper (PowerShell) |
 | `pdf2md.sh` | Linux / WSL2 wrapper (bash) |
 | `rename_notes.py` | Rename PDFs + notes to the kb-tools naming rule, from the notes (see below) |
+| `archive_drive.py` | Archive processed papers (PDF + md/figure zip) from the inbox to Google Drive (see below) |
 
 ## Install
 
@@ -75,7 +76,7 @@ After pdf2md, rename each PDF **and** its note to `{Author}{Year}_{Journal}_{Key
 python3 rename_notes.py plan  [DIR]            # -> notes/rename_plan.tsv
 #   fill the `keyword` column (and fix fields flagged in `check`), reading notes/<name>.md as needed
 python3 rename_notes.py apply [DIR] --dry-run  # review
-python3 rename_notes.py apply [DIR] [--check-dir ko/articles --check-dir ko/reviews]
+python3 rename_notes.py apply [DIR] [--check-dir en/articles --check-dir en/reviews --check-dir ko/articles --check-dir ko/reviews]
 python3 rename_notes.py undo  [DIR]            # revert the last apply
 ```
 
@@ -90,7 +91,26 @@ python3 rename_notes.py undo  [DIR]            # revert the last apply
 - **apply** renames the PDF, `<name>.md`, `<name>.img/`, the figure files and the `[IMAGE: ...]` paths in the md to one stem
   (pdf2md skips a PDF whose `notes/<stem>.md` exists, so they must match). It refuses invalid tokens, placeholders (`Unknown`, `XXXX`),
   duplicate targets (case-insensitive) and existing files, and renames nothing if any row fails. Log: `notes/rename_log.tsv`.
+- `--check-dir` refuses a target whose note already exists in that folder as `{stem}.md` **or** `{stem}-ko.md` (Korean notes carry a `-ko` suffix).
 - Re-running plan keeps rows already in the plan (`--refresh` rebuilds them). Line endings of the notes are preserved.
+
+## Archive to Google Drive (`archive_drive.py`)
+
+After the notes are written and committed, move the processed papers out of the inbox
+(`$KB_INBOX`, default `/mnt/d/pdf2md`) to the Drive folders. Standard library only.
+
+```bash
+python3 archive_drive.py "$KB_INBOX" --drive /mnt/d/GD-taejoon.kwon --tag BrainOrganoid STEM [STEM ...] --dry-run
+python3 archive_drive.py "$KB_INBOX" --drive /mnt/d/GD-taejoon.kwon --tag BrainOrganoid STEM [STEM ...] --delete-inbox
+```
+
+- PDF → `kb.pdf/YYYY/{STEM}-{Tag}.pdf`; `notes/{STEM}.md` + `{STEM}.img/` → `kb.zip/YYYY/{STEM}-{Tag}.zip`.
+  `YYYY` is the publication year from the stem. `--tag` is the main tag only (sub-keywords are not put in file names); omit it for none.
+- Give the **main** stem (with `-review`/`-protocol` if the PDF has it). Companions `{STEM}-sm` / `{STEM}-news` are picked up
+  automatically: their PDF is archived next to the main one and their md + figures go into the main zip.
+- Never overwrites: any existing target stops the run before anything is copied. Each PDF copy is checked by SHA-256 and each zip by
+  `testzip()` plus a byte-for-byte comparison with the md and figures.
+- `--delete-inbox` removes the inbox PDF / md / `.img/` only after every check passed. Without it the inbox is left as is.
 
 ## What gets cleaned up
 

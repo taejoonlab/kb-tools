@@ -1,39 +1,51 @@
 <!--
 trigger:  수십~수백 개의 PDF를 한 번에 일괄 처리할 때
-input:    {lang}/pdf/ 아래의 PDF 파일들
-output:   {lang}/articles/*.md, {lang}/reviews/*.md, {lang}/news/*.md
-          {lang}/pdf/notes/{stem}.md + {stem}.img/ (pdf2md 전문 노트, gitignore)
-          extract/YYYY-MM-DD.txt (날짜별 통합, git tracked, 모니터링 필요)
-script:   pdf2md/pdf2md.sh, pdf2md/rename_notes.py   (process_pdf.py, batch_process_pdfs.py는 legacy)
-related:  SKILL.md (단일 원저), SKILL_REVIEW.md (단일 리뷰)
-note:     경로 예시는 {VAULT}={vault 루트 절대경로}, {lang}=ko|en 으로 치환하여 사용
+input:    inbox의 PDF 파일들 ($KB_INBOX/*.pdf, 기본 /mnt/d/pdf2md, vault 밖)
+output:   (master vault kb-taejoon 기준)
+          en/articles/*.md, en/reviews/*.md (기본, 영어)
+          ko/articles/*-ko.md, ko/reviews/*-ko.md (요청 시에만, 한국어)
+          en/{Tag}.md (주제 인덱스 항목 추가)
+          $KB_INBOX/notes/{stem}.md + {stem}.img/ (pdf2md 전문 노트, vault 밖)
+          extract/YYYY-MM-DD_pNN.txt (날짜별 통합, ~2MB 분할, git tracked, 모니터링 필요)
+          Drive kb.pdf/YYYY/, kb.zip/YYYY/ (archive_drive.py)
+script:   pdf2md/pdf2md.sh, pdf2md/rename_notes.py, pdf2md/archive_drive.py
+          (process_pdf.py, batch_process_pdfs.py는 legacy)
+related:  SKILL.md (단일 원저, 전체 흐름), SKILL_REVIEW.md (단일 리뷰)
+note:     명령은 master vault 루트에서 export KB_INBOX=/mnt/d/pdf2md 후 실행
 -->
 
 # Monthly Batch PDF → Obsidian MD Workflow
 
 ## 개요
 많은 수(수십~수백)의 PDF를 한 번에 처리할 때의 워크플로우.
-**① PDF 분류 → ② 파일명 정리 → ③ MD 내용 생성** 3단계로 구성되며, 각 단계를 소단위(chunk)로 나누어 진행한다.
+**① PDF 분류 → ② 파일명 정리 → ③ 태그 제안·검토 → ④ MD 내용 생성 → ⑤ 커밋 → ⑥ Drive 보관** 순서로 구성되며,
+각 단계를 소단위(chunk)로 나누어 진행한다. PDF는 vault 밖 inbox(`$KB_INBOX`, 기본 `/mnt/d/pdf2md`)에 두고,
+노트는 모두 master vault **kb-taejoon**에 먼저 쓴다(주제 vault 배분 매핑은 아직 미정). 전체 흐름은 `SKILL.md` "현재 흐름" 참조.
 
 ## 핵심 원칙
 1. **한 번에 1 chunk씩**: 전체를 동시에 처리하지 않고 15-20개씩 chunk로 나눠 순차 처리
 2. **chunk 단위 검증**: 각 chunk 완료 후 파일명·분류(article/review)가 올바른지 확인
 3. **subagent는 1회 1개만**: 병렬 subagent는 최대 2개로 제한 (너무 많으면 에러 추적 불가)
 4. **dry-run 필수**: 실제 rename 전에 `rename_notes.py apply --dry-run`으로 충돌·오류를 먼저 확인
-5. **노트 전문 읽기**: MD 작성 시 `ko/pdf/notes/{stem}.md`를 끝까지 읽는다(일부만 읽고 쓰지 않음)
+5. **노트 전문 읽기**: MD 작성 시 `$KB_INBOX/notes/{stem}.md`를 끝까지 읽는다(일부만 읽고 쓰지 않음).
+   병렬 sub-agent로 나눠도 되지만 각 sub-agent가 맡은 노트 전체를 읽어야 한다
+6. **태그는 먼저 제안**: 노트를 쓰기 전에 논문별 주제 태그 표를 사용자에게 보여 주고 검토를 받는다(`KEYWORDS.md`)
+7. **기본 영어**: `en/articles/`, `en/reviews/`. 한국어(`ko/…/{stem}-ko.md`)는 요청 시에만
 
 ## 작업 흐름 (2단계 파이프라인)
 
 ```
 Phase 1 (Python + LLM 확인) — 전문 노트 + 이름 정리
   Step 0: PDF 목록 수집
-  Step 1: pdf2md (전체 한 번에)        → ko/pdf/notes/{stem}.md + {stem}.img/
+  Step 1: pdf2md (전체 한 번에)        → $KB_INBOX/notes/{stem}.md + {stem}.img/
   Step 2: rename_notes.py plan → chunk 단위 keyword·type 확인 → apply
 
 Phase 2 (LLM) — 노트 전문 → 상세 MD 노트 (지능적)
+  Step 2b: 주제 태그 제안 표 → 사용자 검토
   Step 3: Chunk 단위 MD 내용 채우기
-  → ko/articles/, ko/reviews/, ko/news/
+  → en/articles/, en/reviews/ (ko/…/{stem}-ko.md는 요청 시), en/{Tag}.md, extract/
   Step 4: 검증 및 commit
+  Step 5: Drive 보관 (archive_drive.py)
 ```
 
 ---
@@ -41,16 +53,17 @@ Phase 2 (LLM) — 노트 전문 → 상세 MD 노트 (지능적)
 ## Step 0: PDF 목록 수집
 
 ```bash
-ls ko/pdf/*.pdf > /tmp/all_pdfs.txt
+export KB_INBOX=/mnt/d/pdf2md
+ls "$KB_INBOX"/*.pdf > /tmp/all_pdfs.txt
 wc -l /tmp/all_pdfs.txt
 ```
 
 이미 올바른 형식의 파일명을 가진 PDF를 식별한다:
 ```bash
-# 이미 FirstAuthorYYYY_Journal 형식인 파일 확인
-ls ko/pdf/*_[0-9][0-9][0-9][0-9]_*.pdf 2>/dev/null
+# 이미 Author2024_Journal_Keyword 형식인 파일 확인
+ls "$KB_INBOX"/*[0-9][0-9][0-9][0-9]_*_*.pdf 2>/dev/null
 # 이미 -review.pdf 형식 확인
-ls ko/pdf/*-review.pdf 2>/dev/null
+ls "$KB_INBOX"/*-review.pdf 2>/dev/null
 ```
 
 ---
@@ -58,10 +71,10 @@ ls ko/pdf/*-review.pdf 2>/dev/null
 ## Step 1: pdf2md (전체 한 번에)
 
 ```bash
-bash tools/pdf2md/pdf2md.sh ko/pdf --lite     # Windows: tools\pdf2md\pdf2md.ps1 -Dir ko\pdf -Lite
+bash tools/pdf2md/pdf2md.sh "$KB_INBOX" --lite     # Windows: tools\pdf2md\pdf2md.ps1 -Dir D:\pdf2md -Lite
 ```
 
-- PDF **전체**를 `ko/pdf/notes/{stem}.md` + `{stem}.img/`로 변환한다. 이미 노트가 있는 PDF는 건너뛴다.
+- PDF **전체**를 `$KB_INBOX/notes/{stem}.md` + `{stem}.img/`로 변환한다. 이미 노트가 있는 PDF는 건너뛴다.
 - 실패 목록이 끝에 출력된다(손상 PDF 등). 실패한 PDF는 별도로 확인한다.
 - 대량이면 시간이 걸린다(스캔 PDF는 OCR). 중단돼도 다시 실행하면 이어서 진행된다.
 
@@ -70,7 +83,7 @@ bash tools/pdf2md/pdf2md.sh ko/pdf --lite     # Windows: tools\pdf2md\pdf2md.ps1
 ## Step 2: 이름 정리 (`rename_notes.py`)
 
 ```bash
-python3 tools/pdf2md/rename_notes.py plan ko/pdf   # -> ko/pdf/notes/rename_plan.tsv (DOI 검증 + 저자/연도/저널/유형)
+python3 tools/pdf2md/rename_notes.py plan "$KB_INBOX"   # -> $KB_INBOX/notes/rename_plan.tsv (DOI 검증 + 저자/연도/저널/유형)
 ```
 
 `rename_plan.tsv`를 **15-20행씩 chunk로** LLM이 확인한다. 각 행마다 `notes/{stem}.md`의 제목·초록을 읽고:
@@ -81,11 +94,13 @@ python3 tools/pdf2md/rename_notes.py plan ko/pdf   # -> ko/pdf/notes/rename_plan
 
 chunk마다 적용한다(apply는 keyword가 있는 행만 처리하므로 chunk 단위 진행이 자연스럽다):
 ```bash
-python3 tools/pdf2md/rename_notes.py apply ko/pdf --dry-run
-python3 tools/pdf2md/rename_notes.py apply ko/pdf \
-  --check-dir ko/articles --check-dir en/articles --check-dir ko/reviews --check-dir ko/protocols
-python3 tools/pdf2md/rename_notes.py undo ko/pdf    # 마지막 apply 되돌리기
+python3 tools/pdf2md/rename_notes.py apply "$KB_INBOX" --dry-run
+python3 tools/pdf2md/rename_notes.py apply "$KB_INBOX" \
+  --check-dir en/articles --check-dir en/reviews \
+  --check-dir ko/articles --check-dir ko/reviews --check-dir ko/protocols
+python3 tools/pdf2md/rename_notes.py undo "$KB_INBOX"    # 마지막 apply 되돌리기
 ```
+- `--check-dir`는 kb-taejoon 기준이며, ko 폴더의 `{stem}-ko.md`도 기존 노트로 인식한다.
 - 오류(잘못된 토큰·`Unknown`·중복·기존 파일)가 하나라도 있으면 아무것도 바꾸지 않으므로 덮어쓰기 위험이 없다.
 - 수동 `mv` 금지: PDF·노트·그림 stem이 어긋난다.
 
@@ -94,19 +109,32 @@ python3 tools/pdf2md/rename_notes.py undo ko/pdf    # 마지막 apply 되돌리�
 ### chunk 검증
 
 ```bash
-echo "=== PDF without note ===" && for f in ko/pdf/*.pdf; do s=$(basename "$f" .pdf); [ -f "ko/pdf/notes/$s.md" ] || echo "$s"; done
-echo "=== Unknown in filename ===" && ls ko/pdf/*Unknown* 2>/dev/null || echo "(none)"
-echo "=== rows without keyword ===" && awk -F'\t' 'NR>1 && $6==""{print $1}' ko/pdf/notes/rename_plan.tsv
+echo "=== PDF without note ===" && for f in "$KB_INBOX"/*.pdf; do s=$(basename "$f" .pdf); [ -f "$KB_INBOX/notes/$s.md" ] || echo "$s"; done
+echo "=== Unknown in filename ===" && ls "$KB_INBOX"/*Unknown* 2>/dev/null || echo "(none)"
+echo "=== rows without keyword ===" && awk -F'\t' 'NR>1 && $6==""{print $1}' "$KB_INBOX/notes/rename_plan.tsv"
 ```
 
 | 확인 사항 | 방법 |
 |----------|------|
 | PDF-노트 stem 일치 | 위 "PDF without note"가 비어 있음 |
-| 리뷰/프로토콜 접미사 | `ls ko/pdf/*-review.pdf ko/pdf/*-protocol.pdf` |
+| 리뷰/프로토콜 접미사 | `ls "$KB_INBOX"/*-review.pdf "$KB_INBOX"/*-protocol.pdf` |
 | 중복 이름 없음 | apply가 검사 (대소문자 무시) |
-| 올바른 연도 범위 | `ls ko/pdf/ \| grep -oP '[12][09]\d{2}' \| sort \| uniq -c` |
+| 올바른 연도 범위 | `ls "$KB_INBOX" \| grep -oP '[12][09]\d{2}' \| sort \| uniq -c` |
 
 문제가 없으면 다음 chunk로 이동. 문제가 있으면 plan을 고친 뒤 apply(또는 undo 후 재적용).
+
+---
+
+## Step 2b: 주제 태그 제안 → 사용자 검토
+
+chunk의 각 노트를 읽고 vault `KEYWORDS.md`의 태그로 표를 만들어 사용자에게 보여 준 뒤 **검토를 기다린다**
+(형식·판단 기준은 `SKILL.md` Step 1c):
+
+| 논문(stem) | 제안 태그 | 근거 (본문에서 확인한 내용) | 확신 |
+|---|---|---|---|
+
+- 확정된 태그는 frontmatter `tags: [YYYY-MM, <Tag>…]`, 인덱스 노트 `en/{Tag}.md`, Drive 파일명(주 태그만)에 쓰인다.
+- 같은 주 태그끼리 묶어 두면 Step 5의 `archive_drive.py --tag` 실행이 편하다.
 
 ---
 
@@ -116,11 +144,11 @@ echo "=== rows without keyword ===" && awk -F'\t' 'NR>1 && $6==""{print $1}' ko/
 
 ```bash
 # 너무 작은 노트(추출 실패·스캔 PDF OCR 미설치 등) 확인
-for f in ko/pdf/notes/*.md; do
+for f in "$KB_INBOX"/notes/*.md; do
   size=$(wc -c < "$f")
   [ "$size" -lt 2000 ] && echo "⚠️  Too small: $f ($size bytes)"
 done
-# 문제 PDF는 rapidocr 설치 후 재변환: bash tools/pdf2md/pdf2md.sh ko/pdf --force (전체 재변환이므로 별도 폴더에서 권장)
+# 문제 PDF는 rapidocr 설치 후 재변환: bash tools/pdf2md/pdf2md.sh <폴더> --force (전체 재변환이므로 별도 폴더에서 권장)
 ```
 
 ### LLM 내용 생성 (subagent 사용)
@@ -138,34 +166,41 @@ MD 파일을 생성할 때는 **1회에 1개 subagent(최대 15-20개 파일)**�
 
 ```
 1. 다음 19개 논문의 MD 노트를 작성해주세요 (파일명 = PDF stem에서 -review/-protocol 제거).
-2. 각 논문은 ko/pdf/notes/{stem}.md 전문을 끝까지 읽으세요 (일부만 읽고 쓰지 말 것).
-3. 그림은 노트의 [IMAGE: ...] 파일(ko/pdf/notes/{stem}.img/)을 필요할 때만 여세요.
-4. 모든 내용은 한국어로 작성합니다.
+2. 각 논문은 $KB_INBOX/notes/{stem}.md 전문을 끝까지 읽으세요 (일부만 읽고 쓰지 말 것).
+3. 그림은 노트의 [IMAGE: ...] 파일($KB_INBOX/notes/{stem}.img/)을 필요할 때만 여세요.
+4. 기본은 영어로 작성합니다. (한국어를 요청받은 경우에만 ko/…/{stem}-ko.md를 추가로 작성)
 5. 제목은 영어 원문을 유지합니다.
 6. Citation은 NLM 형식을 사용합니다.
-7. 다음 형식으로 작성:
-   - ko/articles/: Background → Key Experiment Methods → Results → Perspective
-   - ko/reviews/: Overview → Key Topics → Key Findings → Perspective → Key References
-8. footer 필수: *Processed by **{MODEL}** ({TOOL}) on {YYYY-MM-DD}*
+7. 다음 형식으로 작성 (kb-taejoon 기준):
+   - en/articles/: Background → Key Experiment Methods → Results → Perspective
+   - en/reviews/: Overview → Key Topics → Key Findings → Perspective → Key References
+8. frontmatter: tags [YYYY-MM, <검토 완료된 주제 태그>…], extract, extract_file, (선택) raw_data, log.
+9. footer 필수: *Processed by **{MODEL}** ({TOOL}) on {YYYY-MM-DD}*
 ```
 
 **subagent 실행 전 체크리스트**:
 
 - [ ] 대상 MD 파일의 개수가 15-20개 이내인가?
-- [ ] 모든 PDF에 같은 stem의 `ko/pdf/notes/{stem}.md`가 있는가?
-- [ ] 리뷰 파일은 ko/reviews/로 경로가 올바른가?
+- [ ] 모든 PDF에 같은 stem의 `$KB_INBOX/notes/{stem}.md`가 있는가?
+- [ ] 주제 태그를 사용자가 검토했는가?
+- [ ] 리뷰 파일은 en/reviews/로 경로가 올바른가? (ko 노트는 `-ko` 접미사)
 - [ ] PDF 파일명과 MD 파일명의 basename이 일치하는가?
 
 ### subagent 완료 후 검증
 
 ```bash
 echo "=== TODO 남은 파일 ==="
-grep -rl "TODO" ko/articles/ ko/reviews/ | wc -l
-grep -rl "TODO" ko/articles/ ko/reviews/
+grep -rl "TODO" en/articles/ en/reviews/ ko/articles/ ko/reviews/ | wc -l
+grep -rl "TODO" en/articles/ en/reviews/ ko/articles/ ko/reviews/
 
 echo "=== footer 없는 파일 ==="
-grep -rL "Processed by" ko/articles/ ko/reviews/
+grep -rL "Processed by" en/articles/ en/reviews/ ko/articles/ ko/reviews/
 ```
+
+chunk의 노트를 다 쓴 뒤:
+- pdf2md 전문을 `extract/YYYY-MM-DD_pNN.txt`에 `===== <stem> =====` 블록으로 append(companion은 블록 안 `[SM]`/`[NEWS]`, ~2MB에서 분할)
+  하고 en/ko 노트 양쪽 `extract_file`을 맞춘다 — `SKILL.md` "extract_file 필수".
+- 태그별 인덱스 노트 `en/{Tag}.md`에 항목(NLM citation, DOI, `[[{stem}|en]] · [[{stem}-ko|ko]]`)을 추가한다 — `SKILL.md` Step 3b.
 
 **에러 발생 시 대응**:
 
@@ -184,46 +219,53 @@ grep -rL "Processed by" ko/articles/ ko/reviews/
 
 ```bash
 # 1. 모든 MD에 TODO 없음
-echo "TODO remaining: $(grep -rl 'TODO' ko/articles/ ko/reviews/ | wc -l)"
+echo "TODO remaining: $(grep -rl 'TODO' en/articles/ en/reviews/ ko/articles/ ko/reviews/ | wc -l)"
 
 # 2. 모든 MD에 footer 있음
-echo "Without footer: $(grep -rL 'Processed by' ko/articles/ ko/reviews/ | wc -l)"
+echo "Without footer: $(grep -rL 'Processed by' en/articles/ en/reviews/ ko/articles/ ko/reviews/ | wc -l)"
 
-# 3. PDF-MD 매칭 확인
-echo "=== PDF without MD ==="
-for f in ko/pdf/*.pdf; do
-  base=$(basename "$f" .pdf | sed 's/-review$//')
-  [ ! -f "ko/articles/$base.md" ] && [ ! -f "ko/reviews/$base.md" ] && echo "  MISSING: $base"
+# 3. inbox PDF ↔ en 노트 매칭 (아직 Drive 보관 전, companion 제외)
+echo "=== PDF without en note ==="
+for f in "$KB_INBOX"/*.pdf; do
+  base=$(basename "$f" .pdf)
+  [[ "$base" == *-sm || "$base" == *-news ]] && continue
+  note=${base%-review}; note=${note%-protocol}
+  [ ! -f "en/articles/$note.md" ] && [ ! -f "en/reviews/$note.md" ] && [ ! -f "en/protocols/$note.md" ] \
+    && echo "  MISSING: $base"
 done
 
-echo "=== MD without PDF ==="
+# 4. ko 노트는 -ko 접미사 + en 짝 확인
+echo "=== ko note without -ko suffix / en pair ==="
 for f in ko/articles/*.md ko/reviews/*.md; do
-  base=$(basename "$f" .md)
-  pdf_base="$base"
-  [ -f "ko/reviews/$base.md" ] && pdf_base="${base}-review"
-  [ ! -f "ko/pdf/$pdf_base.pdf" ] && echo "  MISSING: $pdf_base"
+  [ -e "$f" ] || continue
+  b=$(basename "$f" .md)
+  [[ "$b" != *-ko ]] && echo "  NO -ko: $f" && continue
+  d=$(basename "$(dirname "$f")")
+  [ ! -f "en/$d/${b%-ko}.md" ] && echo "  no en pair: $f"
 done
 
-# 4. 리뷰 PDF에 -review 접미사 확인
-echo "Review PDFs without -review:"
-for f in ko/reviews/*.md; do
-  base=$(basename "$f" .md)
-  [ ! -f "ko/pdf/${base}-review.pdf" ] && echo "  $base"
+# 5. extract 블록 확인
+echo "=== en note without extract block ==="
+for f in en/articles/*.md en/reviews/*.md; do
+  b=$(basename "$f" .md)
+  x=$(sed -n 's/^extract_file: *//p' "$f")
+  grep -qxF "===== $b =====" "$x" 2>/dev/null || echo "  $b"
 done
 
-# 5. 중복 파일명 확인
+# 6. 중복 파일명 확인 (이름 위키링크이므로 vault 전체에서 유일해야 함)
 echo "Duplicate filenames:"
-ls ko/articles/ ko/reviews/ | sed 's/.*\///' | sort | uniq -d
+find en ko -name '*.md' -printf '%f\n' | sort | uniq -d
 ```
 
 ### 최종 통계
 
 ```bash
 echo "=== Final Stats ==="
-echo "PDFs: $(ls ko/pdf/*.pdf | wc -l)"
-echo "Articles (ko/articles/): $(ls ko/articles/*.md | wc -l)"
-echo "Reviews (ko/reviews/): $(ls ko/reviews/*.md | wc -l)"
-echo "Review PDFs (-review.pdf): $(ls ko/pdf/*-review.pdf | wc -l)"
+echo "Inbox PDFs: $(ls "$KB_INBOX"/*.pdf | wc -l)"
+echo "Articles (en/articles/): $(ls en/articles/*.md | wc -l)"
+echo "Reviews (en/reviews/): $(ls en/reviews/*.md | wc -l)"
+echo "Korean notes (-ko): $(ls ko/articles/*-ko.md ko/reviews/*-ko.md 2>/dev/null | wc -l)"
+echo "Review PDFs (-review.pdf): $(ls "$KB_INBOX"/*-review.pdf | wc -l)"
 ```
 
 ### commit
@@ -236,13 +278,32 @@ git commit -m "update: monthly batch processing $(date +%Y-%m)"
 git push origin main
 cd ..
 
-# main vault
-git add ko/articles/ ko/reviews/ tools
+# main vault (kb-taejoon)
+git add en/ ko/ extract/ tools
 git commit -m "add: monthly batch $(date +%Y-%m) — N articles, N reviews"
 git push origin main
 ```
 
 commit 메시지 형식: `add: monthly batch {YYYY-MM} — {N} articles, {M} reviews`
+
+---
+
+## Step 5: Drive 보관 (`archive_drive.py`) — 커밋 후
+
+노트가 커밋된 뒤, **주 태그별로** inbox의 PDF와 pdf2md 산출물을 Drive에 보관한다
+(예전의 "PDF를 `ko/pdf/done/`으로 이동" 단계를 대체):
+
+```bash
+python3 tools/pdf2md/archive_drive.py "$KB_INBOX" --drive /mnt/d/GD-taejoon.kwon \
+  --tag BrainOrganoid STEM1 STEM2 ... --dry-run          # 연도·대상 경로 미리보기
+python3 tools/pdf2md/archive_drive.py "$KB_INBOX" --drive /mnt/d/GD-taejoon.kwon \
+  --tag BrainOrganoid STEM1 STEM2 ... --delete-inbox     # 검증 후 inbox 사본 삭제
+```
+
+- PDF → `kb.pdf/YYYY/{stem}-{Tag}.pdf`, md+그림 → `kb.zip/YYYY/{stem}-{Tag}.zip`(companion 포함), `YYYY` = 출판연도.
+- `STEM`은 PDF stem(`-review`/`-protocol` 포함). 하위 키워드는 파일명에 넣지 않고, 주제 태그가 없으면 `--tag` 생략.
+- 해시·zip 무결성 검증 후에만 `--delete-inbox`가 inbox 사본을 지운다. 노트를 만들지 않은 PDF는 inbox에 남긴다.
+- 상세는 `SKILL.md` Step 5, `pdf2md/README.md`.
 
 ---
 
@@ -252,7 +313,7 @@ commit 메시지 형식: `add: monthly batch {YYYY-MM} — {N} articles, {M} rev
 
 ```bash
 # 파일 목록 생성
-ls ko/pdf/*.pdf > /tmp/all_pdfs.txt
+ls "$KB_INBOX"/*.pdf > /tmp/all_pdfs.txt
 TOTAL=$(wc -l < /tmp/all_pdfs.txt)
 CHUNK_SIZE=18
 
@@ -260,7 +321,6 @@ echo "Total PDFs: $TOTAL"
 echo "Split across $(( (TOTAL + CHUNK_SIZE - 1) / CHUNK_SIZE )) chunks"
 
 # split 실행
-cd ko/pdf
 split -l $CHUNK_SIZE /tmp/all_pdfs.txt /tmp/monthly_chunk_
 
 # 각 chunk 상태 확인

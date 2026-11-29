@@ -89,7 +89,7 @@ raw_data:                                          # self-deposited만, DB별 1�
 ### 4) log + 미러
 - `log`에 append: `"YYYY-MM-DD · edit · <Model> (<Tool>) · add RawDataAvailable tag, raw_data, Data Availability section"`
   (cited-only면 `· add Data Availability section`).
-- 원저는 en/ko **양쪽** 노트에 동일하게 반영(accession ID는 언어 무관, 헤더/라벨만 언어별).
+- en 노트와 한국어 노트(`ko/…/{stem}-ko.md`, 있을 때만)에 **양쪽** 동일하게 반영(accession ID는 언어 무관, 헤더/라벨만 언어별).
 
 ## 다른 KB에 적용
 - 이 규약과 `scan_accessions.py`는 KB 비의존적이다. `--extract`로 대상 KB의 `extract/`를 지정한다.
